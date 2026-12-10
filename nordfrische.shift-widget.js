@@ -6,6 +6,7 @@
  * Mit "apiurl" erwartet es:
  *   GET  {apiurl}/shifts?from=YYYY-MM-DD&to=YYYY-MM-DD
  *        -> [{ id, date: "YYYY-MM-DD", start: "HH:MM", end: "HH:MM", area, store }]
+ *   POST {apiurl}/shift-swaps   { shiftId, target }  (Tauschanfrage, target = "pool" oder Name)
  * Der Proxy hinter apiurl muss die angemeldete Person selbst bestimmen (Token prüfen).
  * Das Widget schickt keine Mitarbeiter-ID mit.
  *
@@ -44,6 +45,12 @@
     '.nf-btn[disabled]{opacity:.55;cursor:not-allowed}',
     '.nf-btn:focus-visible,.nf input:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}',
 
+    '.nf-shift>.nf-top{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:8px;cursor:pointer;width:100%;font:inherit;color:inherit}',
+    '.nf-shift>.nf-top:focus-visible{outline:3px solid var(--leaf);outline-offset:4px;border-radius:8px}',
+    '.nf-shift:hover{border-color:var(--green)}',
+    '.nf-chev{color:var(--muted);font-size:13px}',
+    '.nf-det{border-top:1px dashed var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px;font-size:14px}',
+    '.nf-det label{display:flex;gap:8px;align-items:center;min-height:30px}',
     '.nf-note{font-size:13px;color:var(--muted)}',
     '.nf-state{padding:18px 4px;color:var(--muted)}',
     '.nf-state b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}',
@@ -80,12 +87,23 @@
     });
   }
 
+  var COLLEAGUES = ['Mehmet Kaya', 'Sophie Brandt', 'Tim Vogel'];
+
+  function sendSwap(api, shift, target) {
+    if (!api) return new Promise(function (res) { setTimeout(res, 600); });
+    return fetch(api.replace(/\/$/, '') + '/shift-swaps', {
+      method: 'POST', credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shiftId: shift.id, target: target })
+    }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+  }
+
   function factory(BaseBlock) {
     return class NordFrischeShifts extends BaseBlock {
       renderBlock(container) {
         var self = this;
         this._c = container;
-        if (!this._st) this._st = { shifts: null, error: false };
+        if (!this._st) this._st = { shifts: null, error: false, swaps: {}, open: null, step: 0, busy: false, fail: false };
         var key = [this.getAttribute('apiurl'), this.getAttribute('store')].join('|');
         if (this._key !== key) { this._key = key; this._st.shifts = null; this._st.error = false; this._fetch(); }
         this._draw();
@@ -118,17 +136,55 @@
           shifts.forEach(function (s, i) {
             var lab = dayLabel(s.date);
             if (lab !== last) { h += '<div class="nf-day">' + esc(lab) + '</div>'; last = lab; }
-            h += '<div class="nf-shift' + (i === 0 ? ' next' : '') + '"><div class="nf-row"><span class="nf-time">' + esc(s.start) + '–' + esc(s.end) + '</span>' +
-              (i === 0 ? '<span class="nf-pill">Nächste Schicht</span>' : '') + '</div>' +
-              '<div class="nf-meta">' + esc(s.area) + ' · ' + esc(s.store || store) + '</div>';
+            var sw = st.swaps[s.id], open = st.open === s.id;
+            h += '<div class="nf-shift' + (i === 0 ? ' next' : '') + '"><button type="button" class="nf-top" data-act="toggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' +
+              '<span class="nf-row"><span class="nf-time">' + esc(s.start) + '–' + esc(s.end) + '</span>' +
+              (sw ? '<span class="nf-pill warn">Tausch angefragt</span>' : i === 0 ? '<span class="nf-pill">Nächste Schicht</span>' : '<span class="nf-chev">' + (open ? 'Schließen' : 'Details') + '</span>') + '</span>' +
+              '<span class="nf-meta">' + esc(s.area) + ' · ' + esc(s.store || store) + '</span></button>';
+            if (open) {
+              h += '<div class="nf-det">';
+              if (sw) {
+                h += '<div>Deine Anfrage ging an: <b>' + esc(sw === 'pool' ? 'alle Kolleg:innen der Filiale' : sw) + '</b>. Du bekommst Bescheid, sobald jemand zusagt.</div>' +
+                  '<div><button type="button" class="nf-btn quiet" data-act="withdraw" data-id="' + esc(s.id) + '">Anfrage zurückziehen</button></div>';
+              } else if (st.step === 0) {
+                h += '<div>' + esc(dayLabel(s.date)) + ', ' + String(Math.round(hours(s.start, s.end) * 10) / 10).replace('.', ',') + ' Std.</div>' +
+                  '<div><button type="button" class="nf-btn primary" data-act="start">Schicht tauschen</button></div>';
+              } else {
+                h += '<form data-id="' + esc(s.id) + '"><strong>Wer soll übernehmen?</strong>' +
+                  '<label><input type="radio" name="t" value="pool" checked> Alle Kolleg:innen der Filiale</label>' +
+                  COLLEAGUES.map(function (n) { return '<label><input type="radio" name="t" value="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') +
+                  (st.fail ? '<div class="nf-note" style="color:var(--bad)">Das hat nicht geklappt. Bitte erneut versuchen.</div>' : '') +
+                  '<div class="nf-row" style="margin-top:6px"><button type="button" class="nf-btn quiet" data-act="cancel">Abbrechen</button><button type="submit" class="nf-btn primary"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Wird gesendet …' : 'Tausch anfragen') + '</button></div></form>';
+              }
+              h += '</div>';
+            }
             h += '</div>';
           });
           h += '</div>';
         }
         h += '</div>';
         c.innerHTML = h;
-        c.querySelectorAll('[data-act=retry]').forEach(function (b) {
-          b.addEventListener('click', function () { st.error = false; st.shifts = null; self._draw(); self._fetch(); });
+        c.querySelectorAll('[data-act]').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var a = b.getAttribute('data-act'), id = b.getAttribute('data-id');
+            if (a === 'retry') { st.error = false; st.shifts = null; self._draw(); self._fetch(); }
+            if (a === 'toggle') { st.open = st.open === id ? null : id; st.step = 0; st.fail = false; self._draw(); }
+            if (a === 'start') { st.step = 1; self._draw(); }
+            if (a === 'cancel') { st.step = 0; st.fail = false; self._draw(); }
+            if (a === 'withdraw') { delete st.swaps[id]; st.step = 0; self._draw(); }
+          });
+        });
+        c.querySelectorAll('form').forEach(function (f) {
+          f.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var id = f.getAttribute('data-id'), sel = f.querySelector('input:checked'), target = sel ? sel.value : 'pool';
+            var shift = shifts.filter(function (x) { return x.id === id; })[0];
+            st.busy = true; st.fail = false; self._draw();
+            sendSwap(self.getAttribute('apiurl'), shift, target)
+              .then(function () { st.swaps[id] = target; st.step = 0; })
+              .catch(function () { st.fail = true; })
+              .then(function () { st.busy = false; self._draw(); });
+          });
         });
       }
     };
