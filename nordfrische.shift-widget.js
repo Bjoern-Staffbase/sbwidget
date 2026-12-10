@@ -16,10 +16,10 @@
 (function () {
   'use strict';
 
-  var LOGO = '<svg viewBox="0 0 1024 1024" width="34" height="34" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#1E7B4F"/><path d="M330 724V300L694 724V300" fill="none" stroke="#fff" stroke-width="96" stroke-linejoin="round" stroke-linecap="round"/><path d="M694 300C694 190 790 150 872 160C862 245 800 300 694 300Z" fill="#F5A524"/></svg>';
+  var LOGO = '<svg viewBox="0 0 1024 1024" width="34" height="34" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#548B9F"/><path d="M330 724V300L694 724V300" fill="none" stroke="#fff" stroke-width="96" stroke-linejoin="round" stroke-linecap="round"/><path d="M694 300C694 190 790 150 872 160C862 245 800 300 694 300Z" fill="#F5A524"/></svg>';
 
   var CSS = [
-    '.nf{--ink:#0F3D2A;--green:#1E7B4F;--tint:#E6F3EB;--leaf:#F5A524;--line:#DCE5DF;--muted:#55695E;--warn:#8A5A00;--warnbg:#FFF0CC;--bad:#B3261E;',
+    '.nf{--ink:#1C3440;--green:#548B9F;--tint:#E5EFF3;--leaf:#F5A524;--line:#D8E3E8;--muted:#5A6B73;--warn:#8A5A00;--warnbg:#FFF0CC;--bad:#B3261E;',
     'font-family:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;box-sizing:border-box;width:100%;container-type:inline-size;line-height:1.4}',
     '.nf *{box-sizing:border-box}',
     '.nf-head{display:flex;align-items:center;gap:12px}',
@@ -33,6 +33,7 @@
     '.nf-list{display:flex;flex-direction:column;gap:8px}',
     '.nf-d{display:flex;flex-direction:column;gap:8px;min-width:0}',
     '.nf-d.free{display:none}',
+    '.nf-panel{display:none}',
     '.nf-short{display:none}',
     '.nf-freecard{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--muted);font-size:14px}',
     '.nf-day{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 2px 0}',
@@ -59,21 +60,28 @@
     '.nf-note{font-size:13px;color:var(--muted)}',
     '.nf-state{padding:18px 4px;color:var(--muted)}',
     '.nf-state b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}',
-    '.nf-skel{height:64px;border-radius:12px;background:#EEF2EF}',
+    '.nf-skel{height:64px;border-radius:12px;background:#EDF2F4}',
     '@container (min-width:640px){',
     '.nf{padding:28px}',
     '.nf h3{font-size:26px;margin:22px 0 12px}',
     '.nf-brand{font-size:17px}.nf-sum b{font-size:22px}.nf-head img,.nf-head svg{height:44px;width:44px}',
-    '.nf-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 12px;align-items:start}',
+    '.nf-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 12px;align-items:stretch}',
+    '.nf-shift{flex:1}.nf-freecard{flex:1}',
+    '.nf-row{flex-direction:column;align-items:flex-start;gap:6px}',
+    '.nf-st{display:none}',
+    '.nf-det .nf-row{flex-direction:row;align-items:center;justify-content:space-between}',
+    '.nf-meta{font-size:12px}',
+    '.nf-in{display:none}',
+    '.nf-shift.sel{border-color:var(--green);box-shadow:0 0 0 2px var(--green) inset}',
+    '.nf-panel{display:block;margin-top:16px;border:1px solid var(--green);background:var(--tint);border-radius:12px;padding:16px 18px;max-width:560px}',
+    '.nf-ph{font-size:14px;margin-bottom:10px}',
     '.nf-d.free{display:flex}',
     '.nf-shift{overflow-wrap:anywhere}',
-    '.nf-d.open{grid-column:1/-1}',
     '.nf-long{display:none}.nf-short{display:inline}',
     '.nf-time{font-size:16px}',
-    '.nf-shift{padding:12px}',
-    '.nf-d.open .nf-shift{max-width:520px}',
+    '.nf-shift{padding:12px 10px}',
     '}',
-    '@container (min-width:960px){.nf-pill{font-size:11px;padding:2px 8px}.nf-list{grid-template-columns:repeat(7,minmax(0,1fr))}.nf-d.open{grid-column:1/-1}}'
+    '@container (min-width:960px){.nf-pill{font-size:11px;padding:2px 8px}.nf-list{grid-template-columns:repeat(7,minmax(0,1fr))}}'
   ].join('');
 
   var DEMO = [
@@ -137,11 +145,29 @@
       _draw() {
         var self = this, st = this._st, c = this._c;
         var heading = this.getAttribute('heading') || 'Meine Schichten';
-        var person = this.getAttribute('personname') || 'Lena Hartmann';
+        var person = this.getAttribute('personname') || 'Björn Nee';
         var store = this.getAttribute('store') || 'Filiale Hamburg-Altona';
         var logoUrl = this.getAttribute('logourl');
         var shifts = st.shifts || [];
         var total = shifts.reduce(function (a, s) { return a + hours(s.start, s.end); }, 0);
+        var openShift = null;
+        function detHtml(s) {
+          var sw = st.swaps[s.id], h = '';
+                if (sw) {
+                  h += '<div>Deine Anfrage ging an: <b>' + esc(sw === 'pool' ? 'alle Kolleg:innen der Filiale' : sw) + '</b>. Du bekommst Bescheid, sobald jemand zusagt.</div>' +
+                    '<div><button type="button" class="nf-btn quiet" data-act="withdraw" data-id="' + esc(s.id) + '">Anfrage zurückziehen</button></div>';
+                } else if (st.step === 0) {
+                  h += '<div>' + esc(dayLabel(s.date)) + ', ' + String(Math.round(hours(s.start, s.end) * 10) / 10).replace('.', ',') + ' Std.</div>' +
+                    '<div><button type="button" class="nf-btn primary" data-act="start">Schicht tauschen</button></div>';
+                } else {
+                  h += '<form data-id="' + esc(s.id) + '"><strong>Wer soll übernehmen?</strong>' +
+                    '<label><input type="radio" name="t" value="pool" checked> Alle Kolleg:innen der Filiale</label>' +
+                    COLLEAGUES.map(function (n) { return '<label><input type="radio" name="t" value="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') +
+                    (st.fail ? '<div class="nf-note" style="color:var(--bad)">Das hat nicht geklappt. Bitte erneut versuchen.</div>' : '') +
+                    '<div class="nf-row" style="margin-top:6px"><button type="button" class="nf-btn quiet" data-act="cancel">Abbrechen</button><button type="submit" class="nf-btn primary"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Wird gesendet …' : 'Tausch anfragen') + '</button></div></form>';
+                }
+          return h;
+        }
         var h = '<style>' + CSS + '</style><div class="nf">';
         h += '<div class="nf-head">' + (logoUrl ? '<img src="' + esc(logoUrl) + '" alt="">' : LOGO) +
           '<div class="nf-brand">NordFrische<small>' + esc(person) + ' · ' + esc(store) + '</small></div>';
@@ -164,32 +190,17 @@
             if (!list.length) h += '<div class="nf-freecard">Frei</div>';
             list.forEach(function (s) {
               var sw = st.swaps[s.id], open = st.open === s.id;
-              h += '<div class="nf-shift' + (s.id === firstId ? ' next' : '') + '"><button type="button" class="nf-top" data-act="toggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' +
+              h += '<div class="nf-shift' + (s.id === firstId ? ' next' : '') + (open ? ' sel' : '') + '"><button type="button" class="nf-top" data-act="toggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' +
                 '<span class="nf-row"><span class="nf-time">' + esc(s.start) + '–' + esc(s.end) + '</span>' +
                 (sw ? '<span class="nf-pill warn">Tausch angefragt</span>' : s.id === firstId ? '<span class="nf-pill">Nächste Schicht</span>' : '<span class="nf-chev">' + (open ? 'Schließen' : 'Details') + '</span>') + '</span>' +
-                '<span class="nf-meta">' + esc(s.area) + ' · ' + esc(s.store || store) + '</span></button>';
-              if (open) {
-                h += '<div class="nf-det">';
-                if (sw) {
-                  h += '<div>Deine Anfrage ging an: <b>' + esc(sw === 'pool' ? 'alle Kolleg:innen der Filiale' : sw) + '</b>. Du bekommst Bescheid, sobald jemand zusagt.</div>' +
-                    '<div><button type="button" class="nf-btn quiet" data-act="withdraw" data-id="' + esc(s.id) + '">Anfrage zurückziehen</button></div>';
-                } else if (st.step === 0) {
-                  h += '<div>' + esc(dayLabel(s.date)) + ', ' + String(Math.round(hours(s.start, s.end) * 10) / 10).replace('.', ',') + ' Std.</div>' +
-                    '<div><button type="button" class="nf-btn primary" data-act="start">Schicht tauschen</button></div>';
-                } else {
-                  h += '<form data-id="' + esc(s.id) + '"><strong>Wer soll übernehmen?</strong>' +
-                    '<label><input type="radio" name="t" value="pool" checked> Alle Kolleg:innen der Filiale</label>' +
-                    COLLEAGUES.map(function (n) { return '<label><input type="radio" name="t" value="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') +
-                    (st.fail ? '<div class="nf-note" style="color:var(--bad)">Das hat nicht geklappt. Bitte erneut versuchen.</div>' : '') +
-                    '<div class="nf-row" style="margin-top:6px"><button type="button" class="nf-btn quiet" data-act="cancel">Abbrechen</button><button type="submit" class="nf-btn primary"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Wird gesendet …' : 'Tausch anfragen') + '</button></div></form>';
-                }
-                h += '</div>';
-              }
+                '<span class="nf-meta">' + esc(s.area) + '<span class="nf-st"> · ' + esc(s.store || store) + '</span></span></button>';
+              if (open) { h += '<div class="nf-det nf-in">' + detHtml(s) + '</div>'; openShift = s; }
               h += '</div>';
             });
             h += '</div>';
           }
           h += '</div>';
+          if (openShift) h += '<div class="nf-panel"><div class="nf-ph"><b>' + esc(dayLabel(openShift.date)) + '</b> · ' + esc(openShift.start) + '–' + esc(openShift.end) + ' · ' + esc(openShift.area) + ' · ' + esc(openShift.store || store) + '</div><div class="nf-det">' + detHtml(openShift) + '</div></div>';
         }
         h += '</div>';
         c.innerHTML = h;
@@ -228,7 +239,7 @@
     configurationSchema: {
       properties: {
         heading: { type: 'string', title: 'Überschrift', default: 'Meine Schichten' },
-        personname: { type: 'string', title: 'Name (nur Beispieldaten)', default: 'Lena Hartmann' },
+        personname: { type: 'string', title: 'Name (nur Beispieldaten)', default: 'Björn Nee' },
         store: { type: 'string', title: 'Filiale (nur Beispieldaten)', default: 'Filiale Hamburg-Altona' },
         apiurl: { type: 'string', title: 'Adresse der Schichtplan-Schnittstelle (leer = Beispieldaten)' },
         logourl: { type: 'string', title: 'Logo-Adresse (leer = Beispiellogo)' }
