@@ -20,23 +20,28 @@
 
   var CSS = [
     '.nf{--ink:#0F3D2A;--green:#1E7B4F;--tint:#E6F3EB;--leaf:#F5A524;--line:#DCE5DF;--muted:#55695E;--warn:#8A5A00;--warnbg:#FFF0CC;--bad:#B3261E;',
-    'font-family:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;box-sizing:border-box;max-width:560px;line-height:1.4}',
+    'font-family:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:15px;padding:20px;box-sizing:border-box;width:100%;container-type:inline-size;line-height:1.4}',
     '.nf *{box-sizing:border-box}',
     '.nf-head{display:flex;align-items:center;gap:12px}',
     '.nf-head img{height:34px;width:auto}',
     '.nf-brand{font-weight:700;font-size:15px;line-height:1.1}',
     '.nf-brand small{display:block;font-weight:500;color:var(--muted);font-size:12px;margin-top:2px}',
-    '.nf-sum{margin-left:auto;text-align:right;font-size:13px;color:var(--muted)}',
+    '.nf-sum{margin-left:auto;text-align:right;font-size:13px;color:var(--muted);flex-shrink:0}',
+    '.nf-sum b{white-space:nowrap}',
     '.nf-sum b{display:block;color:var(--ink);font-size:18px}',
     '.nf h3{margin:18px 0 8px;font-size:20px;line-height:1.2}',
     '.nf-list{display:flex;flex-direction:column;gap:8px}',
+    '.nf-d{display:flex;flex-direction:column;gap:8px;min-width:0}',
+    '.nf-d.free{display:none}',
+    '.nf-short{display:none}',
+    '.nf-freecard{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;color:var(--muted);font-size:14px}',
     '.nf-day{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:8px 2px 0}',
     '.nf-shift{border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}',
     '.nf-shift.next{border-color:var(--green);background:var(--tint)}',
     '.nf-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
     '.nf-time{font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}',
     '.nf-meta{font-size:14px;color:var(--muted)}',
-    '.nf-pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--green);color:#fff}',
+    '.nf-pill{white-space:nowrap;display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;background:var(--green);color:#fff}',
     '.nf-pill.warn{background:var(--warnbg);color:var(--warn)}',
     '.nf-btn{border:1px solid var(--green);background:#fff;color:var(--green);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:36px}',
     '.nf-btn:hover{background:var(--tint)}',
@@ -54,7 +59,21 @@
     '.nf-note{font-size:13px;color:var(--muted)}',
     '.nf-state{padding:18px 4px;color:var(--muted)}',
     '.nf-state b{display:block;color:var(--ink);font-size:16px;margin-bottom:4px}',
-    '.nf-skel{height:64px;border-radius:12px;background:#EEF2EF}'
+    '.nf-skel{height:64px;border-radius:12px;background:#EEF2EF}',
+    '@container (min-width:640px){',
+    '.nf{padding:28px}',
+    '.nf h3{font-size:26px;margin:22px 0 12px}',
+    '.nf-brand{font-size:17px}.nf-sum b{font-size:22px}.nf-head img,.nf-head svg{height:44px;width:44px}',
+    '.nf-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 12px;align-items:start}',
+    '.nf-d.free{display:flex}',
+    '.nf-shift{overflow-wrap:anywhere}',
+    '.nf-d.open{grid-column:1/-1}',
+    '.nf-long{display:none}.nf-short{display:inline}',
+    '.nf-time{font-size:16px}',
+    '.nf-shift{padding:12px}',
+    '.nf-d.open .nf-shift{max-width:520px}',
+    '}',
+    '@container (min-width:960px){.nf-pill{font-size:11px;padding:2px 8px}.nf-list{grid-template-columns:repeat(7,minmax(0,1fr))}.nf-d.open{grid-column:1/-1}}'
   ].join('');
 
   var DEMO = [
@@ -132,34 +151,44 @@
         else if (st.error) h += '<div class="nf-state"><b>Schichtplan gerade nicht erreichbar</b>Dein Plan konnte nicht geladen werden.<br><br><button class="nf-btn primary" data-act="retry">Erneut laden</button></div>';
         else if (!shifts.length) h += '<div class="nf-state"><b>Keine Schichten in den nächsten 7 Tagen</b>Sobald dein Plan veröffentlicht ist, siehst du ihn hier.</div>';
         else {
-          h += '<div class="nf-list">'; var last = '';
-          shifts.forEach(function (s, i) {
-            var lab = dayLabel(s.date);
-            if (lab !== last) { h += '<div class="nf-day">' + esc(lab) + '</div>'; last = lab; }
-            var sw = st.swaps[s.id], open = st.open === s.id;
-            h += '<div class="nf-shift' + (i === 0 ? ' next' : '') + '"><button type="button" class="nf-top" data-act="toggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' +
-              '<span class="nf-row"><span class="nf-time">' + esc(s.start) + '–' + esc(s.end) + '</span>' +
-              (sw ? '<span class="nf-pill warn">Tausch angefragt</span>' : i === 0 ? '<span class="nf-pill">Nächste Schicht</span>' : '<span class="nf-chev">' + (open ? 'Schließen' : 'Details') + '</span>') + '</span>' +
-              '<span class="nf-meta">' + esc(s.area) + ' · ' + esc(s.store || store) + '</span></button>';
-            if (open) {
-              h += '<div class="nf-det">';
-              if (sw) {
-                h += '<div>Deine Anfrage ging an: <b>' + esc(sw === 'pool' ? 'alle Kolleg:innen der Filiale' : sw) + '</b>. Du bekommst Bescheid, sobald jemand zusagt.</div>' +
-                  '<div><button type="button" class="nf-btn quiet" data-act="withdraw" data-id="' + esc(s.id) + '">Anfrage zurückziehen</button></div>';
-              } else if (st.step === 0) {
-                h += '<div>' + esc(dayLabel(s.date)) + ', ' + String(Math.round(hours(s.start, s.end) * 10) / 10).replace('.', ',') + ' Std.</div>' +
-                  '<div><button type="button" class="nf-btn primary" data-act="start">Schicht tauschen</button></div>';
-              } else {
-                h += '<form data-id="' + esc(s.id) + '"><strong>Wer soll übernehmen?</strong>' +
-                  '<label><input type="radio" name="t" value="pool" checked> Alle Kolleg:innen der Filiale</label>' +
-                  COLLEAGUES.map(function (n) { return '<label><input type="radio" name="t" value="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') +
-                  (st.fail ? '<div class="nf-note" style="color:var(--bad)">Das hat nicht geklappt. Bitte erneut versuchen.</div>' : '') +
-                  '<div class="nf-row" style="margin-top:6px"><button type="button" class="nf-btn quiet" data-act="cancel">Abbrechen</button><button type="submit" class="nf-btn primary"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Wird gesendet …' : 'Tausch anfragen') + '</button></div></form>';
+          var firstId = shifts[0].id, byDay = {};
+          shifts.forEach(function (s) { (byDay[s.date] = byDay[s.date] || []).push(s); });
+          h += '<div class="nf-list">';
+          for (var n = 0; n < 7; n++) {
+            var dd = dayOffset(n), key = iso(dd), list = byDay[key] || [];
+            var isOpen = list.some(function (x) { return x.id === st.open; });
+            var wd = new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(dd).replace('.', '');
+            var dm = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' }).format(dd);
+            h += '<div class="nf-d' + (list.length ? '' : ' free') + (isOpen ? ' open' : '') + '">' +
+              '<div class="nf-day"><span class="nf-long">' + esc(dayLabel(key)) + '</span><span class="nf-short">' + (n === 0 ? 'Heute' : esc(wd)) + ' · ' + esc(dm) + '</span></div>';
+            if (!list.length) h += '<div class="nf-freecard">Frei</div>';
+            list.forEach(function (s) {
+              var sw = st.swaps[s.id], open = st.open === s.id;
+              h += '<div class="nf-shift' + (s.id === firstId ? ' next' : '') + '"><button type="button" class="nf-top" data-act="toggle" data-id="' + esc(s.id) + '" aria-expanded="' + open + '">' +
+                '<span class="nf-row"><span class="nf-time">' + esc(s.start) + '–' + esc(s.end) + '</span>' +
+                (sw ? '<span class="nf-pill warn">Tausch angefragt</span>' : s.id === firstId ? '<span class="nf-pill">Nächste Schicht</span>' : '<span class="nf-chev">' + (open ? 'Schließen' : 'Details') + '</span>') + '</span>' +
+                '<span class="nf-meta">' + esc(s.area) + ' · ' + esc(s.store || store) + '</span></button>';
+              if (open) {
+                h += '<div class="nf-det">';
+                if (sw) {
+                  h += '<div>Deine Anfrage ging an: <b>' + esc(sw === 'pool' ? 'alle Kolleg:innen der Filiale' : sw) + '</b>. Du bekommst Bescheid, sobald jemand zusagt.</div>' +
+                    '<div><button type="button" class="nf-btn quiet" data-act="withdraw" data-id="' + esc(s.id) + '">Anfrage zurückziehen</button></div>';
+                } else if (st.step === 0) {
+                  h += '<div>' + esc(dayLabel(s.date)) + ', ' + String(Math.round(hours(s.start, s.end) * 10) / 10).replace('.', ',') + ' Std.</div>' +
+                    '<div><button type="button" class="nf-btn primary" data-act="start">Schicht tauschen</button></div>';
+                } else {
+                  h += '<form data-id="' + esc(s.id) + '"><strong>Wer soll übernehmen?</strong>' +
+                    '<label><input type="radio" name="t" value="pool" checked> Alle Kolleg:innen der Filiale</label>' +
+                    COLLEAGUES.map(function (n) { return '<label><input type="radio" name="t" value="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') +
+                    (st.fail ? '<div class="nf-note" style="color:var(--bad)">Das hat nicht geklappt. Bitte erneut versuchen.</div>' : '') +
+                    '<div class="nf-row" style="margin-top:6px"><button type="button" class="nf-btn quiet" data-act="cancel">Abbrechen</button><button type="submit" class="nf-btn primary"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Wird gesendet …' : 'Tausch anfragen') + '</button></div></form>';
+                }
+                h += '</div>';
               }
               h += '</div>';
-            }
+            });
             h += '</div>';
-          });
+          }
           h += '</div>';
         }
         h += '</div>';
